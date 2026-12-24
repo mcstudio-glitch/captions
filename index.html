@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line by Line: SRT caption generator</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef1f6;--card:#fff;--ink:#17213a;--line:#b9c2d6;--cue:#ffd93d}
+@media (prefers-color-scheme:dark){:root{--bg:#121a2e;--card:#1b2540;--ink:#eef1f6;--line:#3a476b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Atkinson Hyperlegible',system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:24px 16px}
+h1{display:inline-block;background:#000;color:var(--cue);padding:4px 14px;margin:0;font-size:2rem}
+label{display:block;margin-top:14px;font-weight:700}
+input,select,button,textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px}
+button{background:var(--cue);color:#17213a;border:0;font-weight:700;margin-top:16px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+textarea{height:340px;margin-top:8px}
+:focus-visible{outline:3px solid #4c7dff}
+</style>
+</head>
+<body>
+<main>
+<h1>Line by line.</h1>
+<p>Turn a video or audio file into an .srt. Your file stays on your device.</p>
+
+<label for="file">Video or audio file</label>
+<input id="file" type="file" accept="video/*,audio/*">
+<label for="lang">Spoken language</label>
+<select id="lang">
+  <option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option>
+  <option value="ta">Tamil</option><option value="es">Spanish</option><option value="fr">French</option>
+</select>
+<label for="model">Accuracy</label>
+<select id="model">
+  <option value="base">Fast (good for clear speech)</option>
+  <option value="small" selected>Better (bigger download)</option>
+  <option value="large-v3-turbo">Best (very large, use a strong computer)</option>
+</select>
+<label for="max">Words per line (maximum)</label>
+<input id="max" type="number" min="1" max="15" value="4">
+<label for="pause">Start a new line after a pause of (seconds)</label>
+<input id="pause" type="number" min="0.2" max="3" step="0.1" value="0.6">
+<label for="caps">Capitals</label>
+<select id="caps"><option value="natural">Natural</option><option value="upper">ALL CAPS</option><option value="lower">lowercase</option></select>
+
+<button id="go">Make captions</button>
+<p id="status" role="status"></p>
+<label for="out">Captions (you can fix words here)</label>
+<textarea id="out" spellcheck="true"></textarea>
+<button id="save" disabled>Download .srt</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let words = [];
+
+const workerCode = `
+import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
+let asr, loaded;
+onmessage = async ({data}) => {
+  try {
+    const {audio, model, language} = data;
+    const gpu = !!(navigator.gpu && await navigator.gpu.requestAdapter());
+    if (loaded !== model) {
+      if (asr) await asr.dispose();
+      loaded = null;
+      asr = await pipeline('automatic-speech-recognition',
+        'onnx-community/whisper-' + model + '_timestamped', {
+        device: gpu ? 'webgpu' : 'wasm',
+        dtype: gpu ? {encoder_model: model === 'large-v3-turbo' ? 'fp16' : 'fp32', decoder_model_merged: 'q4'} : 'q8',
+        progress_callback: p => p.status === 'progress' &&
+          postMessage({status: 'Downloading model: ' + p.file + ' ' + Math.round(p.progress) + '%'})
+      });
+      loaded = model;
+    }
+    postMessage({status: 'Listening to your audio. Keep this tab open.'});
+    const r = await asr(audio, {language, task: 'transcribe', return_timestamps: 'word',
+      chunk_length_s: 30, stride_length_s: 5});
+    postMessage({chunks: r.chunks});
+  } catch (e) { postMessage({error: e.message || String(e)}); }
+};`;
+const worker = new Worker(URL.createObjectURL(new Blob([workerCode], {type: 'text/javascript'})), {type: 'module'});
+
+function fail(msg){ $('status').textContent = 'That did not work: ' + msg + ' Try the Fast option or a shorter file.'; $('go').disabled = false; }
+worker.onerror = () => fail('the speech engine could not load. Check your internet.');
+worker.onmessage = ({data}) => {
+  if (data.status) $('status').textContent = data.status;
+  if (data.error) fail(data.error);
+  if (data.chunks) {
+    words = data.chunks.map(c => ({t: c.text.trim(), s: c.timestamp[0], e: c.timestamp[1] ?? c.timestamp[0] + 0.5})).filter(w => w.t);
+    render();
+    $('go').disabled = false;
+    $('status').textContent = words.length ? 'Done. Check names and unusual words.' : 'No speech found.';
+  }
+};
+
+$('go').onclick = async () => {
+  const f = $('file').files[0];
+  if (!f) return $('status').textContent = 'Choose a file first.';
+  $('go').disabled = true;
+  $('status').textContent = 'Reading the file...';
+  try {
+    const ctx = new AudioContext({sampleRate: 16000});
+    const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    ctx.close();
+    const audio = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++)
+      buf.getChannelData(c).forEach((v, i) => audio[i] += v / buf.numberOfChannels);
+    worker.postMessage({audio, model: $('model').value, language: $('lang').value}, [audio.buffer]);
+  } catch (e) { fail('this browser cannot read the audio in that file.'); }
+};
+
+// A sentence end or a pause closes a phrase, so "What?" stays on its own line.
+function phrases(gap){
+  const out = []; let cur = [];
+  words.forEach((w, i) => {
+    cur.push(w);
+    const next = words[i + 1];
+    const ends = /[.?!…।]["'”’)]*$/.test(w.t) && !/^(mr|mrs|ms|dr|prof|st|vs)\.$/i.test(w.t);
+    if (!next || ends || next.s - w.e >= gap) { out.push(cur); cur = []; }
+  });
+  return out;
+}
+
+// Split long phrases evenly, preferring to break after a comma.
+function split(p, max){
+  const lines = [];
+  while (p.length > max) {
+    let n = Math.ceil(p.length / Math.ceil(p.length / max));
+    for (let i = max; i >= 2; i--) if (/[,;:]$/.test(p[i - 1].t)) { n = i; break; }
+    lines.push(p.slice(0, n)); p = p.slice(n);
+  }
+  lines.push(p);
+  return lines;
+}
+
+function time(sec){
+  const ms = Math.round(sec * 1000), z = (n, l = 2) => String(n).padStart(l, '0');
+  return z(Math.floor(ms / 3600000)) + ':' + z(Math.floor(ms / 60000) % 60) + ':' + z(Math.floor(ms / 1000) % 60) + ',' + z(ms % 1000, 3);
+}
+
+function render(){
+  if (!words.length) { $('out').value = ''; $('save').disabled = true; return; }
+  const max = Math.max(1, parseInt($('max').value) || 4);
+  const lines = phrases(parseFloat($('pause').value) || 0.6).flatMap(p => split(p, max));
+  let newSentence = true;
+  $('out').value = lines.map((l, i) => {
+    let text = l.map(w => {
+      let t = w.t.replace(/^i(?=$|['’,.?!])/, 'I');
+      if (newSentence) t = t.replace(/\p{L}/u, c => c.toUpperCase());
+      newSentence = /[.?!…]["'”’)]*$/.test(t);
+      return t;
+    }).join(' ');
+    if ($('caps').value === 'upper') text = text.toUpperCase();
+    if ($('caps').value === 'lower') text = text.toLowerCase();
+    const start = l[0].s;
+    let end = Math.max(l[l.length - 1].e, start + 0.4);
+    if (lines[i + 1]) end = Math.max(start, Math.min(end, lines[i + 1][0].s));
+    return (i + 1) + '\n' + time(start) + ' --> ' + time(end) + '\n' + text + '\n';
+  }).join('\n');
+  $('save').disabled = false;
+}
+['max', 'pause', 'caps'].forEach(id => $(id).onchange = render);
+
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('out').value], {type: 'text/plain'}));
+  a.download = ($('file').files[0]?.name.replace(/\.[^.]+$/, '') || 'captions') + '.srt';
+  a.click();
+};
+</script>
+</body>
+</html>
