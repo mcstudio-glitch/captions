@@ -25,8 +25,6 @@ textarea{height:340px;margin-top:8px}
 <h1>Line by line.</h1>
 <p>Turn a video or audio file into an .srt. Your file stays on your device.</p>
 
-<label for="file">Video or audio file</label>
-<input id="file" type="file" accept="video/*,audio/*">
 <label for="lang">Spoken language</label>
 <select id="lang">
   <option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option>
@@ -45,11 +43,28 @@ textarea{height:340px;margin-top:8px}
 <label for="caps">Capitals</label>
 <select id="caps"><option value="natural">Natural</option><option value="upper">ALL CAPS</option><option value="lower">lowercase</option></select>
 
-<button id="go">Make captions</button>
+<label for="file">Video or audio file (captions start as soon as you choose it)</label>
+<input id="file" type="file" accept="video/*,audio/*">
+<button id="go">Make captions again</button>
 <p id="status" role="status"></p>
 <label for="out">Captions (you can fix words here)</label>
 <textarea id="out" spellcheck="true"></textarea>
 <button id="save" disabled>Download .srt</button>
+
+<h2>Burn captions into the video</h2>
+<canvas id="view" style="max-width:100%;max-height:70vh;display:block;margin:auto"></canvas>
+<label for="font">Font</label>
+<select id="font"><option>Atkinson Hyperlegible</option><option>Arial</option><option>Impact</option><option>Georgia</option></select>
+<label for="fontfile">Or upload your own font (.ttf, .otf, .woff)</label>
+<input id="fontfile" type="file" accept=".ttf,.otf,.woff,.woff2">
+<label for="size">Text size</label><input id="size" type="range" min="2" max="14" step="0.5" value="5">
+<label for="y">Position (top to bottom)</label><input id="y" type="range" min="5" max="95" value="80">
+<label for="x">Position (left to right)</label><input id="x" type="range" min="10" max="90" value="50">
+<label for="color">Text colour</label><input id="color" type="color" value="#ffffff" style="height:44px">
+<label for="edge">Outline colour</label><input id="edge" type="color" value="#000000" style="height:44px">
+<label for="width">Outline thickness</label><input id="width" type="range" min="0" max="30" value="12">
+<button id="burn" disabled>Export video with captions</button>
+<p id="burnStatus" role="status"></p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -141,7 +156,7 @@ function time(sec){
 }
 
 function render(){
-  if (!words.length) { $('out').value = ''; $('save').disabled = true; return; }
+  if (!words.length) { $('out').value = ''; $('save').disabled = $('burn').disabled = true; return; }
   const max = Math.max(1, parseInt($('max').value) || 4);
   const lines = phrases(parseFloat($('pause').value) || 0.6).flatMap(p => split(p, max));
   let newSentence = true;
@@ -159,9 +174,107 @@ function render(){
     if (lines[i + 1]) end = Math.max(start, Math.min(end, lines[i + 1][0].s));
     return (i + 1) + '\n' + time(start) + ' --> ' + time(end) + '\n' + text + '\n';
   }).join('\n');
-  $('save').disabled = false;
+  $('save').disabled = $('burn').disabled = false;
+  paint();
 }
 ['max', 'pause', 'caps'].forEach(id => $(id).onchange = render);
+$('file').onchange = () => {
+  words = []; render();
+  const f = $('file').files[0];
+  if (!f) return;
+  preview.src = URL.createObjectURL(f);
+  $('go').click();
+};
+
+// Reads the text box, so your manual fixes are burned in.
+function cues(){
+  const sec = t => t.trim().replace(',', '.').split(':').reduce((a, v) => a * 60 + +v, 0);
+  return $('out').value.replace(/\r/g, '').split(/\n\s*\n/).map(b => {
+    const l = b.split('\n'), i = l.findIndex(x => x.includes('-->'));
+    if (i < 0) return null;
+    const [s, e] = l[i].split('-->').map(sec);
+    return {s, e, text: l.slice(i + 1).join(' ').trim()};
+  }).filter(c => c && c.text);
+}
+
+function draw(g, W, H, text){
+  const px = H * $('size').value / 100, x = W * $('x').value / 100;
+  g.font = px + 'px "' + $('font').value + '"';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const max = 2 * Math.min(x, W - x) * 0.94, rows = [''];
+  text.split(' ').forEach(w => {
+    const i = rows.length - 1, t = rows[i] ? rows[i] + ' ' + w : w;
+    if (rows[i] && g.measureText(t).width > max) rows.push(w); else rows[i] = t;
+  });
+  rows.forEach((r, i) => {
+    const y = H * $('y').value / 100 + (i - (rows.length - 1) / 2) * px * 1.2;
+    const edge = px * $('width').value / 100 * 2;
+    if (edge) { g.lineWidth = edge; g.strokeStyle = $('edge').value; g.strokeText(r, x, y, max); }
+    g.fillStyle = $('color').value; g.fillText(r, x, y, max);
+  });
+}
+
+const preview = document.createElement('video');
+preview.muted = true; preview.playsInline = true; preview.preload = 'auto';
+function paint(){
+  const v = $('view'), W = preview.videoWidth, H = preview.videoHeight;
+  v.width = W; v.height = H;
+  if (!W) return;
+  const g = v.getContext('2d');
+  g.drawImage(preview, 0, 0, W, H);
+  draw(g, W, H, cues()[0]?.text || 'Your captions look like this');
+}
+preview.onloadeddata = () => preview.currentTime = Math.min(1, preview.duration / 2);
+preview.onseeked = paint;
+['font', 'size', 'x', 'y', 'color', 'edge', 'width', 'out'].forEach(id => $(id).addEventListener('input', paint));
+document.fonts.load('40px "Atkinson Hyperlegible"').then(paint);
+
+$('fontfile').onchange = async () => {
+  const f = $('fontfile').files[0];
+  if (!f) return;
+  try {
+    const name = f.name.replace(/\.[^.]+$/, '').replace(/"/g, '');
+    document.fonts.add(await new FontFace(name, await f.arrayBuffer()).load());
+    $('font').add(new Option(name, name, true, true));
+    paint();
+  } catch (e) { $('burnStatus').textContent = 'That font file could not be read. Try another .ttf or .otf.'; }
+};
+
+$('burn').onclick = async () => {
+  const f = $('file').files[0], list = cues(), say = t => $('burnStatus').textContent = t;
+  if (!f || !preview.videoWidth) return say('Choose a video file first.');
+  if (!window.VideoEncoder) return say('This browser cannot export video. Use an updated Chrome or Edge.');
+  $('burn').disabled = $('file').disabled = true;
+  say('Starting export...');
+  try {
+    const M = await import('https://cdn.jsdelivr.net/npm/mediabunny@1.25.0/+esm');
+    const input = new M.Input({formats: M.ALL_FORMATS, source: new M.BlobSource(f)});
+    const output = new M.Output({format: new M.Mp4OutputFormat(), target: new M.BufferTarget()});
+    const bitrate = Math.round(Math.max(f.size * 8 / await input.computeDuration() * 1.3, 8e6));
+    let g;
+    const job = await M.Conversion.init({input, output, video: {
+      codec: 'avc', bitrate, forceTranscode: true,
+      process: sample => {
+        g ||= new OffscreenCanvas(sample.displayWidth, sample.displayHeight).getContext('2d');
+        const {width: W, height: H} = g.canvas;
+        g.clearRect(0, 0, W, H);
+        sample.draw(g, 0, 0, W, H);
+        const c = list.find(c => sample.timestamp >= c.s && sample.timestamp < c.e);
+        if (c) draw(g, W, H, c.text);
+        return g.canvas;
+      }
+    }});
+    if (job.discardedTracks.length) throw new Error('this browser cannot convert the video or audio in this file.');
+    job.onProgress = p => say('Exporting: ' + Math.round(p * 100) + '%. Keep this tab open.');
+    await job.execute();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([output.target.buffer], {type: 'video/mp4'}));
+    a.download = f.name.replace(/\.[^.]+$/, '') + '-captioned.mp4';
+    a.textContent = 'Save captioned video';
+    say('Done. '); $('burnStatus').append(a); a.click();
+  } catch (e) { say('Export failed: ' + (e.message || e)); }
+  $('burn').disabled = $('file').disabled = false;
+};
 
 $('save').onclick = () => {
   const a = document.createElement('a');
