@@ -18,6 +18,8 @@ button{background:var(--cue);color:#17213a;border:0;font-weight:700;margin-top:1
 button:disabled{opacity:.45;cursor:default}
 textarea{height:340px;margin-top:8px}
 :focus-visible{outline:3px solid #4c7dff}
+[hidden]{display:none!important}
+input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -25,6 +27,8 @@ textarea{height:340px;margin-top:8px}
 <h1>Line by line.</h1>
 <p>Turn a video or audio file into an .srt. Your file stays on your device.</p>
 
+<button id="fold" type="button"></button>
+<button id="lock" type="button"></button>
 <label for="lang">Spoken language</label>
 <select id="lang">
   <option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option>
@@ -320,6 +324,22 @@ $('save').onclick = () => {
   a.download = ($('file').files[0]?.name.replace(/\.[^.]+$/, '') || 'captions') + '.srt';
   a.click();
 };
+
+// Fold (hide) or lock every setting, and remember both choices.
+let view = {folded: false, locked: false};
+try { view = {...view, ...JSON.parse(localStorage.getItem('captionView'))}; } catch (e) {}
+function applyView(){
+  [...KEYS, 'fontfile'].forEach(k => {
+    $(k).hidden = document.querySelector('label[for="' + k + '"]').hidden = view.folded;
+    $(k).disabled = view.locked;
+  });
+  $('fold').textContent = view.folded ? 'Show all settings' : 'Fold all settings';
+  $('lock').textContent = view.locked ? 'Unlock settings' : 'Lock settings';
+  try { localStorage.setItem('captionView', JSON.stringify(view)); } catch (e) {}
+}
+$('fold').onclick = () => { view.folded = !view.folded; applyView(); };
+$('lock').onclick = () => { view.locked = !view.locked; applyView(); };
+applyView();
 </script>
 </body>
 </html>
