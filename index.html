@@ -20,58 +20,70 @@ textarea{height:340px;margin-top:8px}
 :focus-visible{outline:3px solid #4c7dff}
 [hidden]{display:none!important}
 input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
+h2{font-size:1.15rem;margin:0}
+input,select,textarea{background:var(--bg)}
+input[type=range]{padding:0;border:0;height:36px}
+input[type=color]{height:46px;padding:4px}
+.two,.bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#view{position:sticky;top:0;display:block;margin:10px auto 0;max-width:100%;max-height:40vh;z-index:1}
 </style>
 </head>
 <body>
 <main>
 <h1>Line by line.</h1>
-<p>Turn a video or audio file into an .srt. Your file stays on your device.</p>
+<p>Captions for your videos. Choose a file and they start on their own.</p>
+<div class="bar"><button id="fold" type="button"></button><button id="lock" type="button"></button></div>
 
-<button id="fold" type="button"></button>
-<button id="lock" type="button"></button>
-<label for="lang">Spoken language</label>
-<select id="lang">
+<section class="settings">
+<h2>Speech settings</h2>
+<label for="lang">Spoken language</label><select id="lang">
   <option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option>
   <option value="ta">Tamil</option><option value="es">Spanish</option><option value="fr">French</option>
 </select>
-<label for="model">Accuracy</label>
-<select id="model">
+<label for="model">Accuracy</label><select id="model">
   <option value="cloud">Cloud big model (Groq, works on phones)</option>
   <option value="base">Fast (good for clear speech)</option>
   <option value="small" selected>Better (bigger download)</option>
   <option value="large-v3-turbo">Best (very large, use a strong computer)</option>
 </select>
-<label for="groqkey">Groq API key (only for Cloud, saved in this browser)</label>
-<input id="groqkey" type="password" autocomplete="off" placeholder="gsk_...">
-<label for="max">Words per line (maximum)</label>
-<input id="max" type="number" min="1" max="15" value="4">
-<label for="pause">Start a new line after a pause of (seconds)</label>
-<input id="pause" type="number" min="0.2" max="3" step="0.1" value="0.6">
-<label for="caps">Capitals</label>
-<select id="caps"><option value="natural">Natural</option><option value="upper">ALL CAPS</option><option value="lower">lowercase</option></select>
+<label for="groqkey">Groq API key (Cloud only)</label><input id="groqkey" type="password" autocomplete="off" placeholder="gsk_...">
+<div class="two">
+<div><label for="max">Words per line</label><input id="max" type="number" min="1" max="15" value="4"></div>
+<div><label for="pause">Pause break (sec)</label><input id="pause" type="number" min="0.2" max="3" step="0.1" value="0.6"></div>
+</div>
+<label for="caps">Capitals</label><select id="caps"><option value="natural">Natural</option><option value="upper">ALL CAPS</option><option value="lower">lowercase</option></select>
+</section>
 
-<label for="file">Video or audio file (captions start as soon as you choose it)</label>
-<input id="file" type="file" accept="video/*,audio/*">
+<section>
+<h2>Video</h2>
+<input id="file" type="file" accept="video/*,audio/*" aria-label="Video or audio file">
 <button id="go">Make captions again</button>
 <p id="status" role="status"></p>
-<label for="out">Captions (you can fix words here)</label>
-<textarea id="out" spellcheck="true"></textarea>
+<label for="out">Captions (fix words here)</label><textarea id="out" spellcheck="true"></textarea>
 <button id="save" disabled>Download .srt</button>
+</section>
 
-<h2>Burn captions into the video</h2>
-<canvas id="view" style="max-width:100%;max-height:70vh;display:block;margin:auto"></canvas>
-<label for="font">Font</label>
-<select id="font"><option>Atkinson Hyperlegible</option><option>Arial</option><option>Impact</option><option>Georgia</option></select>
-<label for="fontfile">Or upload your own font (.ttf, .otf, .woff)</label>
-<input id="fontfile" type="file" accept=".ttf,.otf,.woff,.woff2">
-<label for="size">Text size</label><input id="size" type="range" min="2" max="14" step="0.5" value="5">
-<label for="y">Position (top to bottom)</label><input id="y" type="range" min="5" max="95" value="80">
-<label for="x">Position (left to right)</label><input id="x" type="range" min="10" max="90" value="50">
-<label for="color">Text colour</label><input id="color" type="color" value="#ffffff" style="height:44px">
-<label for="edge">Outline colour</label><input id="edge" type="color" value="#000000" style="height:44px">
-<label for="width">Outline thickness</label><input id="width" type="range" min="0" max="30" value="12">
+<section>
+<h2>Style and export</h2>
+<canvas id="view"></canvas>
+<div class="settings">
+<label for="font">Font</label><select id="font"><option>Atkinson Hyperlegible</option><option>Arial</option><option>Impact</option><option>Georgia</option></select>
+<label for="fontfile">Upload a font</label><input id="fontfile" type="file" accept=".ttf,.otf,.woff,.woff2">
+<label for="sizeNum">Text size (type a number or drag)</label>
+<input id="sizeNum" type="number" min="1" max="15" step="0.1" value="5">
+<input id="size" type="range" min="1" max="15" step="0.1" value="5" aria-label="Text size slider">
+<label for="y">Position: up and down</label><input id="y" type="range" min="5" max="95" step="1" value="80">
+<label for="x">Position: left and right</label><input id="x" type="range" min="10" max="90" step="1" value="50">
+<div class="two">
+<div><label for="color">Text colour</label><input id="color" type="color" value="#ffffff"></div>
+<div><label for="edge">Outline colour</label><input id="edge" type="color" value="#000000"></div>
+</div>
+<label for="width">Outline thickness</label><input id="width" type="range" min="0" max="30" step="1" value="12">
+</div>
 <button id="burn" disabled>Export video with captions</button>
 <p id="burnStatus" role="status"></p>
+</section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -225,6 +237,7 @@ function draw(g, W, H, text){
 const preview = document.createElement('video');
 preview.muted = true; preview.playsInline = true; preview.preload = 'auto';
 function paint(){
+  if (document.activeElement !== $('sizeNum')) $('sizeNum').value = $('size').value;
   const v = $('view'), W = preview.videoWidth, H = preview.videoHeight;
   v.width = W; v.height = H;
   if (!W) return;
@@ -333,10 +346,8 @@ $('save').onclick = () => {
 let view = {folded: false, locked: false};
 try { view = {...view, ...JSON.parse(localStorage.getItem('captionView'))}; } catch (e) {}
 function applyView(){
-  [...KEYS, 'fontfile'].forEach(k => {
-    $(k).hidden = document.querySelector('label[for="' + k + '"]').hidden = view.folded;
-    $(k).disabled = view.locked;
-  });
+  document.querySelectorAll('.settings').forEach(el => el.hidden = view.folded);
+  [...KEYS, 'fontfile', 'groqkey', 'sizeNum'].forEach(k => $(k).disabled = view.locked);
   $('fold').textContent = view.folded ? 'Show all settings' : 'Fold all settings';
   $('lock').textContent = view.locked ? 'Unlock settings' : 'Lock settings';
   try { localStorage.setItem('captionView', JSON.stringify(view)); } catch (e) {}
